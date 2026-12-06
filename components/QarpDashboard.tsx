@@ -89,7 +89,7 @@ export function QarpDashboard() {
 
   // Groq status
   const [groqConfigured, setGroqConfigured] = useState<boolean>(false);
-  const [groqModel, setGroqModel] = useState<string>('llama-3.3-70b-versatile');
+  const [groqModel, setGroqModel] = useState<string>('openai/gpt-oss-120b');
 
   // Active filter workbench state
   const [activeFilterId, setActiveFilterId] = useState<string | null>(null);

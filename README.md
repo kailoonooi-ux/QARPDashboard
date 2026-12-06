@@ -23,7 +23,7 @@ Configure these in **Vercel Project Settings -> Environment Variables** (or `.en
 | `SUPABASE_URL` | Yes | Your Supabase project URL |
 | `SUPABASE_PUBLISHABLE_KEY` | Yes | Your Supabase publishable (`sb_publishable_...`) or anon key |
 | `GROQ_API_KEY` | Optional | Groq API key to enable AI Screen Builder, Stock Thesis, and Portfolio Critic |
-| `GROQ_MODEL` | Optional | Groq model ID (defaults to `llama-3.3-70b-versatile`) |
+| `GROQ_MODEL` | Optional | Groq model ID (defaults to `openai/gpt-oss-120b`) |
 
 ## Local Development
 
