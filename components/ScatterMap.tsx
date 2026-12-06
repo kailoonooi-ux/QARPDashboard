@@ -162,9 +162,9 @@ export function ScatterMap({ stocks, portfolioSymbols, onSelectStock }: ScatterM
             No screened equities fall within the plotted range. Relax a filter rule to visualize candidates.
           </div>
         ) : (
-          <div style={{ width: '100%', height: 470 }}>
+          <div style={{ width: '100%', height: 485 }}>
             <ResponsiveContainer width="100%" height="100%">
-              <ScatterChart margin={{ top: 18, right: 24, bottom: 26, left: 10 }}>
+              <ScatterChart margin={{ top: 18, right: 24, bottom: 42, left: 10 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e5e0d5" />
                 {axisMode === 'pillars' ? (
                   <ReferenceArea
@@ -200,7 +200,7 @@ export function ScatterMap({ stocks, portfolioSymbols, onSelectStock }: ScatterM
                   label={{
                     value: axisMode === 'pillars' ? 'Valuation Pillar Score (0–50) →' : 'Trailing P/E Ratio (x) →',
                     position: 'bottom',
-                    offset: 6,
+                    offset: 14,
                     style: { fontSize: 12, fill: '#4a5562', fontWeight: 600 },
                   }}
                 />

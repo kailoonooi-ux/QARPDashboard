@@ -48,10 +48,10 @@ type MainTab = 'screener' | 'map' | 'portfolio';
 type ColumnView = 'overview' | 'quality' | 'valuation' | 'growth';
 
 const COLUMN_SETS: Record<ColumnView, MetricKey[]> = {
-  overview: ['price', 'change_pct', 'market_cap', 'pe_ratio', 'roic', 'operating_margin', 'fcf_yield', 'debt_to_equity'],
-  quality: ['roic', 'roe', 'roa', 'gross_margin', 'operating_margin', 'net_margin', 'fcf_margin', 'debt_to_equity'],
-  valuation: ['price', 'market_cap', 'pe_ratio', 'peg_ratio', 'ev_ebitda', 'fcf_yield', 'p_fcf', 'pb_ratio'],
-  growth: ['revenue_growth', 'eps_growth', 'dividend_yield', 'beta', 'perf_1y', 'perf_ytd', 'current_ratio', 'pe_ratio'],
+  overview: ['price', 'market_cap', 'pe_ratio', 'roic', 'fcf_yield', 'debt_to_equity'],
+  quality: ['roic', 'roe', 'gross_margin', 'operating_margin', 'fcf_margin', 'debt_to_equity'],
+  valuation: ['price', 'pe_ratio', 'peg_ratio', 'ev_ebitda', 'fcf_yield', 'p_fcf'],
+  growth: ['revenue_growth', 'eps_growth', 'dividend_yield', 'beta', 'perf_1y', 'current_ratio'],
 };
 
 const METRIC_CATEGORIES: MetricCategory[] = [
@@ -503,9 +503,10 @@ export function QarpDashboard() {
     }
   };
 
-  // Portfolio mutations
+  // Portfolio mutations with instant optimistic UI + Supabase persistence
   const handleToggleStockInPortfolio = async (stock: Stock) => {
     if (!activePortfolio) return;
+    const prevPortfolios = portfolios;
     const exists = activePortfolio.holdings.some((h) => h.symbol === stock.symbol);
     let nextHoldings: Array<{ symbol: string; weight: number; notes: string }>;
 
@@ -532,12 +533,42 @@ export function QarpDashboard() {
       ];
     }
 
-    await handleSavePortfolio(activePortfolio.id, {
-      name: activePortfolio.name,
-      description: activePortfolio.description,
-      capital: activePortfolio.capital,
-      holdings: nextHoldings,
-    });
+    // Optimistically update local state immediately
+    const optimisticPortfolio: Portfolio = {
+      ...activePortfolio,
+      updated_at: new Date().toISOString(),
+      holdings: nextHoldings.map((h) => {
+        const existing = activePortfolio.holdings.find((eh) => eh.symbol === h.symbol);
+        return (
+          existing ?? {
+            id: `opt_${h.symbol}`,
+            portfolio_id: activePortfolio.id,
+            symbol: h.symbol,
+            weight: h.weight,
+            notes: h.notes,
+            added_at: new Date().toISOString(),
+            stock,
+          }
+        );
+      }),
+    };
+    setPortfolios((prev) => prev.map((p) => (p.id === activePortfolio.id ? optimisticPortfolio : p)));
+
+    const ok = await handleSavePortfolio(
+      activePortfolio.id,
+      {
+        name: activePortfolio.name,
+        description: activePortfolio.description,
+        capital: activePortfolio.capital,
+        holdings: nextHoldings,
+      },
+      true
+    );
+
+    if (!ok) {
+      setPortfolios(prevPortfolios);
+      return;
+    }
 
     showToast(
       exists
@@ -547,20 +578,24 @@ export function QarpDashboard() {
   };
 
   const handleCreatePortfolio = async (name: string, capital: number) => {
-    const res = await fetch('/api/portfolios', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, capital, description: 'Custom QARP model portfolio' }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      showToast(data.error || 'Failed to create portfolio', 'error');
-      return;
+    try {
+      const res = await fetch('/api/portfolios', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, capital, description: 'Custom QARP model portfolio' }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || 'Failed to create portfolio', 'error');
+        return;
+      }
+      const created = data.portfolio as Portfolio;
+      setPortfolios((prev) => [...prev, created]);
+      setActivePortfolioId(created.id);
+      showToast(`Created portfolio "${created.name}".`);
+    } catch {
+      showToast('Network error creating portfolio.', 'error');
     }
-    const created = data.portfolio as Portfolio;
-    setPortfolios((prev) => [...prev, created]);
-    setActivePortfolioId(created.id);
-    showToast(`Created portfolio "${created.name}".`);
   };
 
   const handleSavePortfolio = async (
@@ -570,32 +605,45 @@ export function QarpDashboard() {
       description: string;
       capital: number;
       holdings: Array<{ symbol: string; weight: number; notes: string }>;
+    },
+    silentSuccess = false
+  ): Promise<boolean> => {
+    try {
+      const res = await fetch(`/api/portfolios/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || 'Failed to save portfolio', 'error');
+        return false;
+      }
+      setPortfolios((prev) => prev.map((p) => (p.id === id ? data.portfolio : p)));
+      if (!silentSuccess) {
+        showToast(`Saved "${data.portfolio.name}".`);
+      }
+      return true;
+    } catch {
+      showToast('Network error saving portfolio.', 'error');
+      return false;
     }
-  ) => {
-    const res = await fetch(`/api/portfolios/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      showToast(data.error || 'Failed to save portfolio', 'error');
-      return;
-    }
-    setPortfolios((prev) => prev.map((p) => (p.id === id ? data.portfolio : p)));
-    showToast(`Saved "${data.portfolio.name}".`);
   };
 
   const handleDeletePortfolio = async (id: string) => {
-    const res = await fetch(`/api/portfolios/${id}`, { method: 'DELETE' });
-    if (!res.ok) {
-      showToast('Failed to delete portfolio.', 'error');
-      return;
+    try {
+      const res = await fetch(`/api/portfolios/${id}`, { method: 'DELETE' });
+      if (!res.ok) {
+        showToast('Failed to delete portfolio.', 'error');
+        return;
+      }
+      const next = portfolios.filter((p) => p.id !== id);
+      setPortfolios(next);
+      setActivePortfolioId(next[0]?.id ?? null);
+      showToast('Deleted model portfolio.');
+    } catch {
+      showToast('Network error deleting portfolio.', 'error');
     }
-    const next = portfolios.filter((p) => p.id !== id);
-    setPortfolios(next);
-    setActivePortfolioId(next[0]?.id ?? null);
-    showToast('Deleted model portfolio.');
   };
 
   // Export screened stocks CSV
@@ -663,9 +711,7 @@ export function QarpDashboard() {
             </span>
             <div>
               <h1 className="brand-title">QARP Terminal</h1>
-              <div className="brand-subtitle">
-                Quality at a Reasonable Price · US Equity Screener & Portfolio Studio
-              </div>
+              <div className="brand-subtitle">Quality at a Reasonable Price</div>
             </div>
           </div>
 

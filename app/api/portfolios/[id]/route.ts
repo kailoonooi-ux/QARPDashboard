@@ -35,12 +35,19 @@ export async function PUT(
       }
     }
 
-    const { data: updatedPortfolio, error: updateErr } = await supabase
+    const updatePromise = supabase
       .from('portfolios')
       .update(patch)
       .eq('id', id)
       .select()
       .single();
+
+    const existingPromise = Array.isArray(body.holdings)
+      ? supabase.from('portfolio_holdings').select('symbol').eq('portfolio_id', id)
+      : Promise.resolve({ data: null, error: null });
+
+    const [{ data: updatedPortfolio, error: updateErr }, { data: existingRows }] =
+      await Promise.all([updatePromise, existingPromise]);
 
     if (updateErr) {
       return NextResponse.json({ error: updateErr.message }, { status: 500 });
@@ -64,25 +71,22 @@ export async function PUT(
         });
       }
 
-      // Delete existing holdings that are no longer present
-      const { data: existingRows } = await supabase
-        .from('portfolio_holdings')
-        .select('symbol')
-        .eq('portfolio_id', id);
-
       const toRemove = (existingRows ?? [])
         .map((r) => r.symbol as string)
         .filter((sym) => !seen.has(sym));
 
+      const ops: Promise<{ error: { message: string } | null }>[] = [];
+
       if (toRemove.length > 0) {
-        const { error: delErr } = await supabase
-          .from('portfolio_holdings')
-          .delete()
-          .eq('portfolio_id', id)
-          .in('symbol', toRemove);
-        if (delErr) {
-          return NextResponse.json({ error: delErr.message }, { status: 500 });
-        }
+        ops.push(
+          Promise.resolve(
+            supabase
+              .from('portfolio_holdings')
+              .delete()
+              .eq('portfolio_id', id)
+              .in('symbol', toRemove)
+          )
+        );
       }
 
       if (incoming.length > 0) {
@@ -93,12 +97,20 @@ export async function PUT(
           notes: h.notes ?? '',
         }));
 
-        const { error: upsertErr } = await supabase
-          .from('portfolio_holdings')
-          .upsert(rows, { onConflict: 'portfolio_id,symbol' });
+        ops.push(
+          Promise.resolve(
+            supabase
+              .from('portfolio_holdings')
+              .upsert(rows, { onConflict: 'portfolio_id,symbol' })
+          )
+        );
+      }
 
-        if (upsertErr) {
-          return NextResponse.json({ error: upsertErr.message }, { status: 500 });
+      if (ops.length > 0) {
+        const opResults = await Promise.all(ops);
+        const opErr = opResults.find((r) => r.error)?.error;
+        if (opErr) {
+          return NextResponse.json({ error: opErr.message }, { status: 500 });
         }
       }
     }

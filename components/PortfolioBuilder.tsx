@@ -39,7 +39,7 @@ interface PortfolioBuilderProps {
       capital: number;
       holdings: Array<{ symbol: string; weight: number; notes: string }>;
     }
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   onDeletePortfolio: (id: string) => Promise<void>;
   onSelectStock: (stock: Stock) => void;
 }
@@ -255,13 +255,15 @@ export function PortfolioBuilder({
     if (!activePortfolio) return;
     setSaving(true);
     try {
-      await onSavePortfolio(activePortfolio.id, {
+      const ok = await onSavePortfolio(activePortfolio.id, {
         name: draftName.trim() || activePortfolio.name,
         description: activePortfolio.description,
         capital: draftCapital > 0 ? draftCapital : 100000,
         holdings: draftHoldings,
       });
-      setDirty(false);
+      if (ok) {
+        setDirty(false);
+      }
     } finally {
       setSaving(false);
     }

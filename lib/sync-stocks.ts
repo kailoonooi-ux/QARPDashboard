@@ -15,17 +15,21 @@ export async function syncStocksToSupabase(limit = 600): Promise<SyncResult> {
   try {
     const { stocks, provider, totalAvailable } = await fetchLiveUsStocks(limit);
 
-    // Upsert in batches of 200 to stay well within payload limits
+    // Upsert in parallel batches of 200 for low-latency refreshes
     const chunkSize = 200;
+    const batches: Stock[][] = [];
     for (let i = 0; i < stocks.length; i += chunkSize) {
-      const batch = stocks.slice(i, i + chunkSize);
-      const { error } = await supabase
-        .from('stocks')
-        .upsert(batch, { onConflict: 'symbol' });
+      batches.push(stocks.slice(i, i + chunkSize));
+    }
 
-      if (error) {
-        throw new Error(`Supabase upsert error: ${error.message}`);
-      }
+    const results = await Promise.all(
+      batches.map((batch) =>
+        supabase.from('stocks').upsert(batch, { onConflict: 'symbol' })
+      )
+    );
+    const firstErr = results.find((r) => r.error)?.error;
+    if (firstErr) {
+      throw new Error(`Supabase upsert error: ${firstErr.message}`);
     }
 
     const durationMs = Date.now() - startedAt;
